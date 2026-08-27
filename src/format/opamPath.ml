@@ -29,6 +29,8 @@ let init_config_files () =
 
 let state_cache_dir t = t / OpamPathName.repo_d
 
+let binary_cache_dir t = t / OpamPathName.binary_cache_d
+
 let state_cache t = state_cache_dir t // Printf.sprintf "state-%s.cache" (OpamVersion.magic ())
 
 let lock t = t // OpamPathName.lock_f

@@ -10,6 +10,7 @@
 (**************************************************************************)
 
 let log fmt = OpamConsole.log "SOLUTION" fmt
+let slog = OpamConsole.slog
 
 open OpamTypes
 open OpamTypesBase
@@ -301,10 +302,23 @@ module Json = struct
 
 end
 
+(* Returns (test, doc, dev_setup) variables value for the given package. *)
+let flags ~requested nv =
+  let found = OpamPackage.Set.mem nv requested in
+  OpamStateConfig.(!r.build_test) && found,
+  OpamStateConfig.(!r.build_doc) && found,
+  OpamStateConfig.(!r.dev_setup) && found
+
+let is_cached ~build_ids cache nv =
+  match OpamPackage.Map.find_opt nv build_ids with
+  | None -> false
+  | Some build_id -> OpamBinCache.mem cache nv build_id
+
 (* Process the atomic actions in a graph in parallel, respecting graph order,
    and report to user. Takes a graph of atomic actions *)
 let parallel_apply t
     ~requested ?add_roots ~assume_built ~download_only ?(force_remove=false)
+    ~build_ids
     action_graph =
   log "parallel_apply";
 
@@ -536,6 +550,9 @@ let parallel_apply t
      close_out oc);
 
   let timings = Hashtbl.create 17 in
+  let cache =
+    OpamBinCache.of_dir (OpamPath.binary_cache_dir t.switch_global.root)
+  in
   (* the child job to run on each action *)
   let job ~pred action =
     let installed, removed, failed =
@@ -608,28 +625,35 @@ let parallel_apply t
     else
     match action with
     | `Fetch nvs ->
-      log "Fetching sources for %s"
-        (OpamStd.Format.pretty_list (List.map OpamPackage.to_string nvs));
-      ((match nvs with
-          | [nv] ->
-            OpamAction.download_package t nv
-          | _ ->
-            let url =
-              match List.filter_map (OpamSwitchState.url t) nvs with
-              | u::_ as urls ->
-                let checksums =
-                  List.map OpamFile.URL.checksum urls
-                  |> List.flatten
-                  |> List.sort_uniq OpamHash.compare
-                in
-                Some (OpamFile.URL.with_checksum checksums u)
-              | [] -> None
-            in
-            OpamAction.download_shared_source t url nvs) @@+ function
-       | None ->
-         store_time (); Done (`Successful (installed, removed))
-       | Some (_short_error, long_error) ->
-         Done (`Exception (Fetch_fail long_error)))
+      let all_cached = List.for_all (is_cached ~build_ids cache) nvs in
+      let pkgs_to_string l =
+        OpamStd.Format.pretty_list (List.map OpamPackage.to_string l)
+      in
+      if all_cached then
+        (log "Skipping fetch: %a all in binary cache" (slog pkgs_to_string) nvs;
+         Done (`Successful (installed, removed)))
+      else
+        (log "Fetching sources for %a" (slog pkgs_to_string) nvs;
+         ((match nvs with
+             | [nv] ->
+               OpamAction.download_package t nv
+             | _ ->
+               let url =
+                 match List.filter_map (OpamSwitchState.url t) nvs with
+                 | u::_ as urls ->
+                   let checksums =
+                     List.map OpamFile.URL.checksum urls
+                     |> List.flatten
+                     |> List.sort_uniq OpamHash.compare
+                   in
+                   Some (OpamFile.URL.with_checksum checksums u)
+                 | [] -> None
+               in
+               OpamAction.download_shared_source t url nvs) @@+ function
+          | None ->
+            store_time (); Done (`Successful (installed, removed))
+          | Some (_short_error, long_error) ->
+            Done (`Exception (Fetch_fail long_error))))
 
     | `Build nv ->
       if assume_built && OpamPackage.Set.mem nv requested then
@@ -638,6 +662,10 @@ let parallel_apply t
            (OpamStd.Option.map_default
               (fun p -> " from " ^ OpamFilename.Dir.to_string p)
               "" (OpamPackage.Map.find_opt nv inplace));
+         Done (`Successful (installed, removed)))
+      else if is_cached ~build_ids cache nv then
+        (log "Skipping build, package %a is in cache"
+           (slog OpamPackage.to_string) nv;
          Done (`Successful (installed, removed)))
       else
       let is_inplace, build_dir =
@@ -648,12 +676,7 @@ let parallel_apply t
             OpamFilename.rmdir dir;
           false, dir
       in
-      let test, doc, dev_setup =
-        let found = OpamPackage.Set.mem nv requested in
-        OpamStateConfig.(!r.build_test) && found,
-        OpamStateConfig.(!r.build_doc) && found,
-        OpamStateConfig.(!r.dev_setup) && found
-      in
+      let test, doc, dev_setup = flags ~requested nv in
       let source_dir = source_dir nv in
       (if OpamFilename.exists_dir source_dir
        then
@@ -671,15 +694,35 @@ let parallel_apply t
          | Some exn -> store_time (); Done (`Exception exn)
          | None -> store_time (); Done (`Successful (installed, removed)))
     | `Install nv ->
-      let test, doc, dev_setup =
-        let found = OpamPackage.Set.mem nv requested in
-        OpamStateConfig.(!r.build_test) && found,
-        OpamStateConfig.(!r.build_doc) && found,
-        OpamStateConfig.(!r.dev_setup) && found
+      let build_id = OpamPackage.Map.find_opt nv build_ids in
+      let install_job =
+        match build_id with
+        | Some id when OpamBinCache.mem cache nv id ->
+          (* Package is in cache *)
+          OpamBinCache.install_from cache nv id t
+        | Some id ->
+          (* Package can be cached be isn't cached yet *)
+          let test, doc, dev_setup = flags ~requested nv in
+          let build_dir = OpamPackage.Map.find_opt nv inplace in
+          (OpamAction.install_package t ~test ~doc ~dev_setup ?build_dir nv
+           @@| function
+           | Error _ as err -> err
+           | Ok config ->
+             let changes_f =
+               OpamPath.Switch.changes t.switch_global.root t.switch nv.name
+             in
+             let changes = OpamFile.Changes.safe_read changes_f in
+             (match OpamBinCache.add_entry cache nv id t changes config with
+              | Ok _ -> Ok config
+              | Error _ as err -> err))
+        | None ->
+          (* Package can't be cached *)
+          let test, doc, dev_setup = flags ~requested nv in
+          let build_dir = OpamPackage.Map.find_opt nv inplace in
+          OpamAction.install_package t ~test ~doc ~dev_setup ?build_dir nv
       in
-      let build_dir = OpamPackage.Map.find_opt nv inplace in
-      (OpamAction.install_package t ~test ~doc ~dev_setup ?build_dir nv
-       @@+ function
+
+      (install_job @@+ function
        | Ok conf ->
          add_to_install nv conf;
          store_time ();
@@ -1379,6 +1422,23 @@ let install_sys_packages ~confirm =
   install_sys_packages_t ~propagate_st:(fun () -> None)
     ~map_sysmap:(fun _ () -> ()) ~confirm
 
+let solution_build_ids ~pkg_uset ~requested sw solution =
+  let opams = sw.opams in
+  let flags nv : OpamBuildId.flags =
+    let test, doc, dev_setup = flags ~requested nv in
+    {test; doc; dev_setup}
+  in
+  let new_packages = OpamSolver.new_packages solution in
+  let env = OpamPackageVar.resolve_switch sw in
+  OpamPackage.Set.fold
+    (fun nv acc ->
+       let acc', _nv_build_id =
+         OpamBuildId.compute_cone ~env ~flags ~pkg_uset ~opams acc nv
+       in
+       acc')
+    new_packages
+    OpamPackage.Map.empty
+
 (* Apply a solution *)
 let apply ?ask t ~requested ?print_requested ?add_roots
     ?(skip=OpamPackage.Map.empty)
@@ -1519,9 +1579,13 @@ let apply ?ask t ~requested ?print_requested ?add_roots
       if not pre_session then
         OpamStd.Sys.exit_because `Configuration_error;
       let t0 = t in
+      let build_ids =
+        solution_build_ids ~requested ~pkg_uset:new_state.installed t solution
+      in
       let t, r =
         parallel_apply t
           ~requested ?add_roots ~assume_built ~download_only ?force_remove
+          ~build_ids
           action_graph
       in
       let success = match r with | OK _ -> true | _ -> false in

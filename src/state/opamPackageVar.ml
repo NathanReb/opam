@@ -49,11 +49,6 @@ let package_variable_names = [
   "opamfile", "Path of the current opam file";
 ]
 
-let predefined_depends_variables =
-  List.map OpamVariable.Full.of_string [
-    "build"; "post"; "with-test"; "with-doc"; "with-dev-setup"; "dev";
-  ]
-
 let resolve_global gt full_var =
   let module V = OpamVariable in
   if V.Full.(scope full_var <> Global) then None else
@@ -129,35 +124,12 @@ let is_dev_package st opam =
     | _, _::_ -> false
     | _, [] -> true
 
-let filter_depends_formula
-    ?(build=true)
-    ?(post=false)
-    ?(test=OpamStateConfig.(!r.build_test))
-    ?(doc=OpamStateConfig.(!r.build_doc))
-    ?(dev_setup=OpamStateConfig.(!r.dev_setup))
-    ?(dev=false)
-    ?default
-    ~env
-    ff
-  =
-  ff |>
-  OpamFilter.partial_filter_formula (fun v ->
-      if OpamStd.List.mem OpamVariable.Full.equal v predefined_depends_variables
-      then None
-      else env v) |>
-  OpamFilter.filter_deps ~build ~post ~test ~doc ~dev_setup ~dev ?default
-
 let all_depends ?build ?post ?test ?doc ?dev_setup ?dev ?(filter_default=false)
     ?(depopts=true) st opam =
   let dev = match dev with None -> is_dev_package st opam | Some d -> d in
-  let deps =
-    OpamFormula.ands
-      (OpamFile.OPAM.depends opam ::
-       if depopts then [OpamFile.OPAM.depopts opam] else [])
-  in
-  filter_depends_formula ?build ?post ?test ?doc ?dev_setup ~dev
-    ~default:filter_default
-    ~env:(resolve_switch ~package:(OpamFile.OPAM.package opam) st) deps
+  let env = resolve_switch ~package:(OpamFile.OPAM.package opam) st in
+  OpamPackageDeps.all_depends ~dev ?build ?post ?test ?doc ?dev_setup
+    ~filter_default ~depopts ~env opam
 
 let all_installed_deps st opam =
   let deps = OpamFormula.atoms (all_depends ~post:false st opam) in
@@ -177,39 +149,25 @@ let all_installed_deps st opam =
     OpamPackage.Set.empty deps
 
 let build_id st opam =
-  let kind = `SHA256 in
-  let rec aux hash_map nv opam =
-    try hash_map, OpamPackage.Map.find nv hash_map with Not_found ->
-    match OpamFile.OPAM.url opam with
-    | Some urlf when OpamFile.URL.checksum urlf = [] ->
-      (* no fixed source: build-id undefined *)
-      raise Exit
-    | _ ->
-      let hash_map, deps_hashes =
-        OpamPackage.Set.fold (fun nv (hash_map, hashes) ->
-            let hash_map, hash =
-              aux hash_map nv (OpamPackage.Map.find nv st.opams)
-            in
-            hash_map, hash::hashes)
-           (all_installed_deps st opam) (hash_map, [])
-      in
-      let opam_hash =
-        OpamHash.compute_from_string ~kind
-          (OpamFile.OPAM.write_to_string (OpamFile.OPAM.effective_part opam))
-      in
-      let hash =
-        OpamHash.compute_from_string ~kind
-          (OpamStd.List.concat_map " " OpamHash.contents
-             (opam_hash :: deps_hashes))
-      in
-      OpamPackage.Map.add nv hash hash_map, hash
+  let package = OpamFile.OPAM.package opam in
+  let env = resolve_switch ~package st in
+  let pkg_uset = st.installed in
+  let opams = OpamPackage.Map.add package opam st.opams in
+  let flags : package -> OpamBuildId.flags =
+    (* Applying the flags for all packages in the deps cone was the previous
+       behaviour (see default values for [?test], [?doc] and [?dev_setup] in
+       [OpamPackageDeps.filter_depends_formula], copied from this module.
+       I'm keeping it for now but it's probably worth a fix. *)
+    fun _nv ->
+    { test = OpamStateConfig.(!r.build_test)
+    ; doc = OpamStateConfig.(!r.build_doc)
+    ; dev_setup = OpamStateConfig.(!r.dev_setup)
+    }
   in
-  try
-    let _hash_map, hash =
-      aux OpamPackage.Map.empty (OpamFile.OPAM.package opam) opam
-    in
-    Some (OpamHash.contents hash)
-  with Exit -> None
+  let build_id =
+    OpamBuildId.compute_one ~env ~flags ~pkg_uset ~opams package
+  in
+  Option.map OpamBuildId.hash build_id
 
 (* filter handling *)
 let resolve st ?opam:opam_arg ?(local=OpamVariable.Map.empty) v =

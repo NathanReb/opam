@@ -34,6 +34,14 @@ val to_summary_string: t -> string
 val digest_of_string: string -> digest
 val string_of_digest: digest -> string
 
+type item_value =
+  | File of string
+  | Dir
+  | Link of string
+  | Special of (int * int)
+
+val item_value_of_digest : digest -> item_value
+
 (** Return the [change] action, with digest if [full] is set to true *)
 val string_of_change: ?full:bool -> change -> string
 

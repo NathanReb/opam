@@ -90,7 +90,7 @@ let infer_switch_invariant_raw
   in
   let env nv v =
     if OpamStd.List.mem OpamVariable.Full.equal
-        v OpamPackageVar.predefined_depends_variables then
+        v OpamPackageDeps.predefined_depends_variables then
       match OpamVariable.Full.to_string v with
       | "dev" | "with-test" | "with-doc" | "with-dev-setup" -> Some (B false)
       | _ -> None
@@ -99,7 +99,7 @@ let infer_switch_invariant_raw
   in
   let resolve_deps nv =
     let opam = OpamPackage.Map.find nv opams in
-    OpamPackageVar.filter_depends_formula
+    OpamPackageDeps.filter_depends_formula
       ~build:true ~post:true ~default:true ~env:(env nv)
       (OpamFormula.ands [
           OpamFile.OPAM.depends opam;
@@ -952,7 +952,7 @@ let undefined_filter_variable nv v =
 let package_env_t st ~force_dev_deps ~test ~doc ~dev_setup
     ~requested ?(err_undefined=true) nv v =
   if OpamStd.List.mem OpamVariable.Full.equal
-      v OpamPackageVar.predefined_depends_variables then
+      v OpamPackageDeps.predefined_depends_variables then
     match OpamVariable.Full.to_string v with
     | "dev" ->
       Some (B (force_dev_deps || is_dev_package st nv))
@@ -974,7 +974,7 @@ let get_dependencies_t st ~force_dev_deps ~test ~doc ~dev_setup
   let filter_undefined nv =
     let warn_undefined v =
       if not (OpamStd.List.mem OpamVariable.Full.equal
-                v OpamPackageVar.predefined_depends_variables) then
+                v OpamPackageDeps.predefined_depends_variables) then
         undefined_filter_variable nv v
     in
     OpamFormula.map (fun (name, fc) ->
@@ -1058,7 +1058,7 @@ let universe st
     (* Ignore reinstalls outside of the dependency cone of
        [requested_allpkgs] *)
     let resolve_deps nv =
-      OpamPackageVar.filter_depends_formula
+      OpamPackageDeps.filter_depends_formula
         ~build:true ~post:true ~default:true ~env:(env nv)
         (OpamFormula.ands [ OpamPackage.Map.find nv u_depends;
                             OpamPackage.Map.find nv u_depopts ])
@@ -1132,7 +1132,7 @@ let dump_pef_state st oc =
     output_string oc;
 
     OpamFile.OPAM.depends opam |>
-    OpamPackageVar.filter_depends_formula ~default:false ~dev
+    OpamPackageDeps.filter_depends_formula ~default:false ~dev
       ~env:(OpamPackageVar.resolve_switch ~package:nv st) |>
     OpamFormula.to_cnf |>
     OpamStd.List.concat_map ~left:"depends: " ~right:"\n" ~nil:"" " , "
@@ -1140,7 +1140,7 @@ let dump_pef_state st oc =
     output_string oc;
 
     OpamFile.OPAM.depopts opam |>
-    OpamPackageVar.filter_depends_formula ~default:false ~dev
+    OpamPackageDeps.filter_depends_formula ~default:false ~dev
       ~env:(OpamPackageVar.resolve_switch ~package:nv st) |>
     OpamFormula.to_cnf |>
     OpamStd.List.concat_map ~left:"recommends: " ~right:"\n" ~nil:"" " , "
@@ -1384,7 +1384,7 @@ let update_repositories gt update_fun switch =
 let dependencies_filter_to_formula_t ~build ~post st nv =
   let env v =
     if OpamStd.List.mem OpamVariable.Full.equal
-        v OpamPackageVar.predefined_depends_variables then
+        v OpamPackageDeps.predefined_depends_variables then
       match OpamVariable.Full.to_string v with
       | "build" -> Some (B build)
       | "post" -> Some (B post)
