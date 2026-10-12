@@ -3617,6 +3617,7 @@ module OPAM = struct
              | Pkgflag_Conf
              | Pkgflag_AvoidVersion
              | Pkgflag_Deprecated
+             | Pkgflag_Relocatable
              | Pkgflag_Unknown _
                -> false)
             t.flags);

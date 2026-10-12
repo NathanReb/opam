@@ -203,6 +203,7 @@ let upgrade_t
                           | Pkgflag_AvoidVersion | Pkgflag_Deprecated -> true
                           | Pkgflag_LightUninstall | Pkgflag_Verbose
                           | Pkgflag_Plugin | Pkgflag_Compiler
+                          | Pkgflag_Relocatable
                           | Pkgflag_Conf | Pkgflag_Unknown _ -> false)
                         (OpamFile.OPAM.flags opam)
                     in

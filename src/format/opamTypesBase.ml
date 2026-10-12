@@ -224,6 +224,7 @@ let all_package_flags = [
   Pkgflag_Plugin;
   Pkgflag_Compiler;
   Pkgflag_Conf;
+  Pkgflag_Relocatable
 ]
 
 let pkg_flag_equal f1 f2 = match f1, f2 with
@@ -233,6 +234,7 @@ let pkg_flag_equal f1 f2 = match f1, f2 with
   | Pkgflag_Compiler, Pkgflag_Compiler
   | Pkgflag_Conf, Pkgflag_Conf
   | Pkgflag_AvoidVersion, Pkgflag_AvoidVersion
+  | Pkgflag_Relocatable, Pkgflag_Relocatable
   | Pkgflag_Deprecated, Pkgflag_Deprecated -> true
   | Pkgflag_Unknown s, Pkgflag_Unknown s' -> String.equal s s'
   | Pkgflag_LightUninstall, _
@@ -242,6 +244,7 @@ let pkg_flag_equal f1 f2 = match f1, f2 with
   | Pkgflag_Conf, _
   | Pkgflag_AvoidVersion, _
   | Pkgflag_Deprecated, _
+  | Pkgflag_Relocatable, _
   | Pkgflag_Unknown _, _ -> false
 
 let string_of_pkg_flag = function
@@ -252,6 +255,7 @@ let string_of_pkg_flag = function
   | Pkgflag_Conf -> "conf"
   | Pkgflag_AvoidVersion -> "avoid-version"
   | Pkgflag_Deprecated -> "deprecated"
+  | Pkgflag_Relocatable -> "relocatable"
   | Pkgflag_Unknown s -> s
 
 let pkg_flag_of_string = function
@@ -262,6 +266,7 @@ let pkg_flag_of_string = function
   | "conf" -> Pkgflag_Conf
   | "avoid-version" -> Pkgflag_AvoidVersion
   | "deprecated" -> Pkgflag_Deprecated
+  | "relocatable" -> Pkgflag_Relocatable
   | s -> Pkgflag_Unknown s
 
 let action_equal eq x y = match x, y with
