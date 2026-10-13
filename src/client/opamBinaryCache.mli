@@ -13,7 +13,9 @@ open OpamStateTypes
 
 type t
 
-module Build_id = sig
+val is_relocatable : OpamFile.OPAM.t -> bool
+
+module Build_id : sig
   (** Hash of everything that identifies a package build, including
       version, sources, build instructions, extra files etc... for the
       package itself and all of its dependencies.
@@ -21,20 +23,24 @@ module Build_id = sig
       Used to identify cache entries.
   *)
 
+  type tree
+
   type t
 
   val equal : t -> t -> bool
 
-  (** [from_opams pkg deps_cone] computes the build id of [pkg] *)
-  val from_opams :
-    packages: OpamPackage.Set.t ->
+  val head : tree -> t
+
+  val pkg_build_id : tree -> package -> t
+
+  (** [tree_from_opams ~deps_cone ~opams pkg] computes the build id of [pkg],
+      given it's full dependency cone (as a set) and their respective opam
+      files. *)
+  val tree_from_opams :
+    deps_cone: OpamPackage.Set.t ->
     opams: OpamFile.OPAM.t OpamPackage.Map.t ->
     package ->
-    t option
+    t
 
   val from_switch : ro switch_state -> OpamFile.OPAM.t -> t option
 end
-
-val install_cached : t -> package -> Build_id.t -> rw switch_state
-
-val is_cacheable : package -> 
