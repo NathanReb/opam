@@ -49,11 +49,6 @@ let package_variable_names = [
   "opamfile", "Path of the current opam file";
 ]
 
-let predefined_depends_variables =
-  List.map OpamVariable.Full.of_string [
-    "build"; "post"; "with-test"; "with-doc"; "with-dev-setup"; "dev";
-  ]
-
 let resolve_global gt full_var =
   let module V = OpamVariable in
   if V.Full.(scope full_var <> Global) then None else
@@ -129,35 +124,12 @@ let is_dev_package st opam =
     | _, _::_ -> false
     | _, [] -> true
 
-let filter_depends_formula
-    ?(build=true)
-    ?(post=false)
-    ?(test=OpamStateConfig.(!r.build_test))
-    ?(doc=OpamStateConfig.(!r.build_doc))
-    ?(dev_setup=OpamStateConfig.(!r.dev_setup))
-    ?(dev=false)
-    ?default
-    ~env
-    ff
-  =
-  ff |>
-  OpamFilter.partial_filter_formula (fun v ->
-      if OpamStd.List.mem OpamVariable.Full.equal v predefined_depends_variables
-      then None
-      else env v) |>
-  OpamFilter.filter_deps ~build ~post ~test ~doc ~dev_setup ~dev ?default
-
 let all_depends ?build ?post ?test ?doc ?dev_setup ?dev ?(filter_default=false)
     ?(depopts=true) st opam =
   let dev = match dev with None -> is_dev_package st opam | Some d -> d in
-  let deps =
-    OpamFormula.ands
-      (OpamFile.OPAM.depends opam ::
-       if depopts then [OpamFile.OPAM.depopts opam] else [])
-  in
-  filter_depends_formula ?build ?post ?test ?doc ?dev_setup ~dev
-    ~default:filter_default
-    ~env:(resolve_switch ~package:(OpamFile.OPAM.package opam) st) deps
+  let env = resolve_switch ~package:(OpamFile.OPAM.package opam) st in
+  OpamPackageDeps.all_depends ~dev ?build ?post ?test ?doc ?dev_setup
+    ~filter_default ~depopts ~env opam
 
 let all_installed_deps st opam =
   let deps = OpamFormula.atoms (all_depends ~post:false st opam) in

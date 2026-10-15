@@ -20,12 +20,6 @@ val global_variable_names: (string * string) list
 (** Lists of predefined package variables and their description *)
 val package_variable_names: (string * string) list
 
-(** Variables that are pre-defined in the dependency filtered-formula scope, and
-    which resolution is delayed to after the universe is computed (these are the
-    only ones allowed in the universe, and resolved by
-    {!OpamFilter.filter_deps}) *)
-val predefined_depends_variables: full_variable list
-
 (** Resolves globally available variables only *)
 val resolve_global: 'a global_state -> full_variable -> variable_contents option
 
@@ -53,13 +47,6 @@ val resolve_switch_raw:
   variable_contents option
 
 val is_dev_package: 'a switch_state -> OpamFile.OPAM.t -> bool
-
-(** The defaults are [true] for [build], false for [dev] and [post], and
-    defined by OpamStateConfig for [test] and [bool]. *)
-val filter_depends_formula:
-  ?build:bool -> ?post:bool -> ?test:bool -> ?doc:bool -> ?dev_setup:bool ->
-  ?dev:bool -> ?default:bool -> env:OpamFilter.env ->
-  filtered_formula -> formula
 
 (** Assumes [filter_default=false] by default, i.e. dependencies with undefined
     filters are discarded. *)
