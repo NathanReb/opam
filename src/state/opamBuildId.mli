@@ -11,33 +11,52 @@
 open OpamTypes
 
 (** Hash of everything that identifies a package build, including
-      version, sources, build instructions, extra files etc... for the
-      package itself and all of its dependencies.
+    version, sources, build instructions, extra files etc... for the
+    package itself and all of its dependencies.
 
-      Used to identify cache entries.
+    Used to identify cache entries.
+
+    By default, packages that are not flagged as relocatable or whose
+    sources cannot be identified by a hash (e.g. source pins) won't be
+    assigned a build id. Any package that has a dependency that cannot
+    be assigned a build id will not be assigned a build id itself.
 *)
-
-(** The type of a build id cone, i.e. the build ids of a package and all of
-    its dependency cone. *)
-type cone
 
 (** The type of build id *)
 type t
 
+(** Returns the package identified by the given build id *)
+val package : t -> package
+
+(** Returns the effective part of the opam file used to compute the given
+    build id. *)
+val effective_opam : t -> OpamFile.OPAM.t
+
+(** Returns the *)
+val deps : t -> (package * string) list
+
 val equal : t -> t -> bool
 
 (** Returns the build id as a SHA256 hash *)
-val to_string : t -> string
+val hash : t -> string
 
-val head : cone -> t
+(** [compute_cone ~env ~deps_cone ~opams build_id_map nv] computes
+    all possible build ids of [nv] dependency cone, including [nv] itself,
+    and returns the updated [build_id_map].
+    Dependencies are resolved using [env], [opams] and the uniset [pkg_uset]. *)
+val compute_cone :
+  env: OpamFilter.env ->
+  pkg_uset: package_set ->
+  opams: OpamFile.OPAM.t OpamPackage.Map.t ->
+  t OpamPackage.Map.t ->
+  package ->
+  (t OpamPackage.Map.t * t option)
 
-val pkg_build_id : cone -> package -> t
-
-(** [tree_from_opams ~deps_cone ~opams pkg] computes the build id of [pkg],
-    given it's full dependency cone (as a set) and their respective opam
-    files. *)
-val cone_from_opams :
-  deps_cone: package_set ->
+(** Same as [compute_cone] but only returns the given pkg build id and stops
+    early instead of computing all dependencies build_id first. *)
+val compute_one :
+  env: OpamFilter.env ->
+  pkg_uset: package_set ->
   opams: OpamFile.OPAM.t OpamPackage.Map.t ->
   package ->
-  t
+  t option

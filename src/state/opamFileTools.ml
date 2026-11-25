@@ -26,7 +26,7 @@ let is_valid_license_id s =
 (** manipulation utilities *)
 
 let names_of_formula flag f =
-  OpamPackageVar.filter_depends_formula
+  OpamPackageDeps.filter_depends_formula
     ~build:true ~post:true ~dev:true ~test:flag ~doc:flag ~dev_setup:flag
     ~default:false ~env:OpamStd.Option.none f
   |> OpamFormula.atoms

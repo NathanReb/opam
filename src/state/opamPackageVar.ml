@@ -149,39 +149,14 @@ let all_installed_deps st opam =
     OpamPackage.Set.empty deps
 
 let build_id st opam =
-  let kind = `SHA256 in
-  let rec aux hash_map nv opam =
-    try hash_map, OpamPackage.Map.find nv hash_map with Not_found ->
-    match OpamFile.OPAM.url opam with
-    | Some urlf when OpamFile.URL.checksum urlf = [] ->
-      (* no fixed source: build-id undefined *)
-      raise Exit
-    | _ ->
-      let hash_map, deps_hashes =
-        OpamPackage.Set.fold (fun nv (hash_map, hashes) ->
-            let hash_map, hash =
-              aux hash_map nv (OpamPackage.Map.find nv st.opams)
-            in
-            hash_map, hash::hashes)
-           (all_installed_deps st opam) (hash_map, [])
-      in
-      let opam_hash =
-        OpamHash.compute_from_string ~kind
-          (OpamFile.OPAM.write_to_string (OpamFile.OPAM.effective_part opam))
-      in
-      let hash =
-        OpamHash.compute_from_string ~kind
-          (OpamStd.List.concat_map " " OpamHash.contents
-             (opam_hash :: deps_hashes))
-      in
-      OpamPackage.Map.add nv hash hash_map, hash
+  let package = OpamFile.OPAM.package opam in
+  let env = resolve_switch ~package st in
+  let pkg_uset = st.installed in
+  let opams = OpamPackage.Map.add package opam st.opams in
+  let build_id =
+    OpamBuildId.compute_one ~env ~pkg_uset ~opams package
   in
-  try
-    let _hash_map, hash =
-      aux OpamPackage.Map.empty (OpamFile.OPAM.package opam) opam
-    in
-    Some (OpamHash.contents hash)
-  with Exit -> None
+  Option.map OpamBuildId.hash build_id
 
 (* filter handling *)
 let resolve st ?opam:opam_arg ?(local=OpamVariable.Map.empty) v =
