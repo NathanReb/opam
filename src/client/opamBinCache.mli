@@ -13,6 +13,8 @@ open OpamStateTypes
 
 type t
 
+val mem : t -> package -> OpamBuildId.t -> bool
+
 (** [install_from t nv build_id sw] returns a job that installs
     the package identified by [build_id] from the binary cache [t]
     into the switch [sw].
