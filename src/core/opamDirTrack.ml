@@ -115,6 +115,17 @@ let item_digest = function
   | _perms, Link l -> "L:" ^ l
   | _perms, Special (a,b) -> Printf.sprintf "S:%d:%d" a b
 
+let item_value_of_digest d =
+  match String.split_on_char ':' d with
+  | ["D"] -> Dir
+  | ["F"; d] -> File d
+  | ["L"; target] -> Link target
+  | ["S"; a; b] ->
+    let a = int_of_string a in
+    let b = int_of_string b in
+    Special (a, b)
+  | _ -> invalid_arg "OpamDirTrack.item_value_of_digest"
+
 let is_precise_digest d =
   not (OpamCompat.String.starts_with ~prefix:"F:S" d)
 
